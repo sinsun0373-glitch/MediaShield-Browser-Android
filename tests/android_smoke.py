@@ -10,7 +10,14 @@ def wait_for(predicate, seconds=25):
     end=time.monotonic()+seconds
     while time.monotonic()<end:
         try:
-            for node in nodes():
+            current=nodes()
+            # A fresh emulator can show a launcher-only ANR during boot. Never dismiss our app's failures.
+            if any(n.get("text")=="Quickstep isn't responding" for n in current):
+                close=next((n for n in current if n.get("resource-id")=="android:id/aerr_close"),None)
+                if close is not None:
+                    click(close)
+                    continue
+            for node in current:
                 if predicate(node): return node
         except (ET.ParseError, subprocess.CalledProcessError, subprocess.TimeoutExpired): pass
         time.sleep(1)
