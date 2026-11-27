@@ -1,16 +1,15 @@
-# MediaShield v11.5 internal compatibility engine
+# MediaShield v11.6 playback recovery
 
-User reports: WebView ERR_CONNECTION_RESET, Android root HEAD SocketException, but Brave works on the same device/network. Root cause is not confirmed.
+The user reports a visible player stuck at 00:00 in the WebView screen. The precise site/network cause is not established.
 
-- Add an explicit in-app GeckoView 160.0.20261116130455 compatibility Activity; no external browser handoff.
-- Error screen and main menu provide an internal-engine action. HTTPS only; normal certificate validation; popup/external scheme guards.
-- Separate Gecko cookies and default tracking protection. Existing WebView filters and download detection do not apply to Gecko; explain this before opening.
-- Gecko engine is browsing/playback-only in this iteration. Keep existing WebView downloads unchanged.
-- Add combined WebView + DNS + HEAD/GET diagnostics with classified errors; do not log private URL paths/cookies.
-- Compile with SDK 37.2, AGP 9.4.0, Gradle 9.6.0 to match current Gecko dependencies; retain targetSdk 35 and minSdk 30.
-- Release arm64-v8a for the user's Galaxy S23; debug x86_64 for emulator tests.
-- Test navigation policy, existing downloader core, APK signatures, Android emulator UI including HTTPS loading in Gecko.
-- Preserve the existing signing key backup from run 43712038023.
-- Not Play Protect approved. Actual problematic-site playback remains unverified until tested on the user's device.
-
-Final validation: preserve error-page failure state and reopen the Gecko session after a content-process crash. Rebuild both signed release and emulator-tested debug from the final source.
+- Stop injecting native video controls into custom players.
+- Add a visible playback-help action below the address bar and in the menu.
+- An explicit retry allows playback for the current WebView document; navigating to another URL restores the gesture requirement.
+- Control the largest visible video, including accessible same-origin frames; report promise failures and actual time progression instead of unconditional success.
+- Keep cross-origin frame boundaries; offer the existing internal Gecko engine for inaccessible embeds.
+- Respect server-side redirects without weakening scripted popup locks. Replace repeated blocking toasts with a quiet status.
+- Handle Gecko muted autoplay permissions; retain standard audible autoplay policy and deny unrelated permissions.
+- Distinguish Gecko page loading from media playback events.
+- Validate H264/AAC video time progression and pause in actual WebView, same-origin iframe playback, malformed-source failure UI, policy reset, and user-tapped Gecko playback on Android 35.
+- Preserve app ID and existing personal signing key; versionCode 24, versionName 11.6.0-personal, release arm64-v8a.
+- Site-specific playback on the user's S23 and Google Play Protect approval remain unverified.
