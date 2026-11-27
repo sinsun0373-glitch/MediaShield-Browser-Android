@@ -26,6 +26,11 @@ jobs:
         with:
           gradle-version: '9.6.0'
 
+      - name: Report availability of an existing private keystore
+        env:
+          HAS_EXISTING_KEYSTORE: ${{ secrets.MEDIASHIELD_KEYSTORE_BASE64 != '' }}
+        run: echo "Existing private keystore configured = $HAS_EXISTING_KEYSTORE"
+
       - name: Restore existing encrypted signing key backup
         uses: actions/download-artifact@v4
         with:
