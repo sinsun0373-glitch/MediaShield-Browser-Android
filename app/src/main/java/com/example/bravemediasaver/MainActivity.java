@@ -48,7 +48,9 @@ public class MainActivity extends Activity {
 
     private EditText urlBox;
     private LinearLayout foundList, downloadsList, root, tools, adPane, bookmarkPane;
-    private TextView status;
+    private TextView status, playbackHint;
+    private String playbackAllowedPage = "", lastPlaybackReport = "아직 확인하지 않음";
+    private int playbackAttempt = 0;
     private AdBlocker adBlocker;
     private volatile String pageUrl="";
     private final LinkedHashSet<String> media=new LinkedHashSet<>();
@@ -119,6 +121,13 @@ public class MainActivity extends Activity {
         addNavButton(nav,"⋮",this::showBrowserMenu,48);
         tools=row();tools.setBackgroundColor(0xff17191f);
         status=text("",10);status.setVisibility(View.GONE);
+        playbackHint=text("WebView · 재생 안 될 때",12);
+        playbackHint.setPadding(dp(12),dp(8),dp(12),dp(8));
+        playbackHint.setMinHeight(dp(40));playbackHint.setGravity(Gravity.CENTER_VERTICAL);
+        playbackHint.setTextColor(0xffa9caff);
+        playbackHint.setContentDescription("재생 문제 해결");
+        playbackHint.setOnClickListener(v->showPlaybackHelp());
+        browserChrome.addView(playbackHint);
         web=new WebView(this);web.setBackgroundColor(Color.WHITE);
         WebSettings ws=web.getSettings();ws.setJavaScriptEnabled(true);ws.setDomStorageEnabled(true);ws.setMediaPlaybackRequiresUserGesture(true);ws.setBuiltInZoomControls(true);ws.setDisplayZoomControls(false);ws.setAllowFileAccess(false);ws.setAllowContentAccess(false);ws.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
         ws.setJavaScriptCanOpenWindowsAutomatically(!adBlocker.isPopupBlockEnabled());
@@ -164,6 +173,11 @@ public class MainActivity extends Activity {
         web.setWebViewClient(new WebViewClient(){
             @Override public void onPageStarted(WebView v,String u,android.graphics.Bitmap icon){
                 pageGeneration++;
+                playbackAttempt++;
+                if(!u.equals(playbackAllowedPage))playbackAllowedPage="";
+                v.getSettings().setMediaPlaybackRequiresUserGesture(playbackAllowedPage.isEmpty());
+                lastPlaybackReport="아직 확인하지 않음";
+                playbackHint.setText("WebView · 재생 안 될 때");
                 lastFailedUrl="";lastErrorDescription="";
                 mediaErrorCount=0;lastMediaErrorHost="";lastMediaErrorDetail="";
                 blockedPopupNavigations=0;blockedSameHostNavigations=0;sameHostPathChanges=0;
@@ -179,7 +193,7 @@ public class MainActivity extends Activity {
                 pageUrl=u;if(!urlBox.hasFocus())urlBox.setText(u);
                 if(mainFrameFailed)return;
                 scanDomMedia();
-                v.evaluateJavascript("(function(){document.querySelectorAll('video').forEach(function(x){x.controls=true;});})();",null);
+                // Preserve the site player UI; do not force duplicate native video controls.
                 if(!videoCompatibilityActive&&adBlocker.isEnabled()&&adBlocker.isCosmeticEnabled()&&!adBlocker.isSiteAllowed(u)){
                     v.evaluateJavascript(AdBlocker.COSMETIC_JS,null);
                     // Only press an already-available skip button on YouTube; no stream URL rewriting.
@@ -203,34 +217,16 @@ public class MainActivity extends Activity {
                 // Capture only hosts and the first path segment, never full URLs or query tokens.
                 if(request.isForMainFrame() && !request.hasGesture())
                     lastAutomaticNavigation=safeNavigationLabel(pageUrl)+" → "+safeNavigationLabel(target);
-                // An opt-in navigation lock keeps the current page from being replaced by
-                // gesture-free scripted navigations, including same-site path changes.
-                // Do not block ordinary user taps or early server redirects.
-                if(request.isForMainFrame() && !request.hasGesture()
-                        && isNavigationLockEnabled(pageUrl)
-                        && pageNavigationStartedAt>0
-                        && android.os.SystemClock.elapsedRealtime()-pageNavigationStartedAt>1200
-                        && !siteHostname(target).isEmpty()
-                        && !siteHostname(pageUrl).isEmpty()
-                        && !target.equals(pageUrl)){
+                long elapsed=pageNavigationStartedAt==0?-1:
+                    android.os.SystemClock.elapsedRealtime()-pageNavigationStartedAt;
+                if(WebNavigationPolicy.block(pageUrl,target,request.isForMainFrame(),request.hasGesture(),
+                        request.isRedirect(),isNavigationLockEnabled(pageUrl),adBlocker.isPopupBlockEnabled(),
+                        videoCompatibilityActive,elapsed)){
                     lastBlockedNavigation=safeNavigationLabel(pageUrl)+" → "+safeNavigationLabel(target);
                     if(siteHostname(target).equals(siteHostname(pageUrl)))blockedSameHostNavigations++;
                     else blockedPopupNavigations++;
-                    runOnUiThread(()->Toast.makeText(MainActivity.this,
-                        "자동 페이지 이동 차단 · 주소 변경 잠금",Toast.LENGTH_SHORT).show());
-                    return true;
-                }
-                // Pop-under scripts sometimes redirect the current tab after a video starts.
-                // Only intercept automatic cross-site *main-frame* navigations after the page settled.
-                if(request.isForMainFrame() && !request.hasGesture() && adBlocker.isPopupBlockEnabled()
-                        && !videoCompatibilityActive && pageNavigationStartedAt>0
-                        && android.os.SystemClock.elapsedRealtime()-pageNavigationStartedAt>2500
-                        && !siteHostname(target).isEmpty()
-                        && !siteHostname(pageUrl).isEmpty()
-                        && !siteHostname(target).equals(siteHostname(pageUrl))){
-                    blockedPopupNavigations++;
-                    runOnUiThread(()->Toast.makeText(MainActivity.this,
-                        "자동 광고 페이지 이동 차단 · 메뉴에서 팝업 차단을 끌 수 있습니다",Toast.LENGTH_SHORT).show());
+                    // Keep a quiet, tappable status instead of repeated toasts over the video.
+                    playbackHint.setText("자동 이동 "+(blockedSameHostNavigations+blockedPopupNavigations)+"건 차단 · 재생 도움");
                     return true;
                 }
                 return false;
@@ -280,6 +276,7 @@ public class MainActivity extends Activity {
         addButton(playbackRow,"▶ 재생",()->webPlayback("play"));
         addButton(playbackRow,"Ⅱ 일시정지",()->webPlayback("pause"));
         addButton(playbackRow,"■ 정지",()->webPlayback("stop"));
+        addButton(playbackRow,"재생 도움",this::showPlaybackHelp);
         root.addView(playbackRow,new LinearLayout.LayoutParams(-1,dp(52)));
         playbackRow.setVisibility(View.GONE);
         LinearLayout bottom=row();bottomBar=bottom;bottom.setBackgroundColor(0xff17191f);
@@ -325,7 +322,7 @@ public class MainActivity extends Activity {
         if(TaskStore.validUrl(url))openExternalUrl(url);
     }
     private void showBrowserMenu(){
-        String[] actions={"영상 다운로드","다운로드 목록","감지된 미디어","현재 사이트 즐겨찾기","즐겨찾기 목록","광고 차단 설정","연결 진단 · DNS 검사","고급 설정","내부 호환 엔진으로 열기"};
+        String[] actions={"영상 다운로드","다운로드 목록","감지된 미디어","현재 사이트 즐겨찾기","즐겨찾기 목록","광고 차단 설정","연결 진단 · DNS 검사","고급 설정","내부 호환 엔진으로 열기","재생 문제 해결"};
         new AlertDialog.Builder(this).setTitle("MediaShield")
             .setItems(actions,(d,which)->{
                 switch(which){
@@ -334,6 +331,7 @@ public class MainActivity extends Activity {
                     case 4:showBookmarks();break;case 5:showAdblock();break;
                     case 6:showMediaConnectionDiagnostics();break;case 7:showAdvancedMenu();break;
                     case 8:openCompatibilityEngine(web.getUrl());break;
+                    case 9:showPlaybackHelp();break;
                 }
             }).setNegativeButton("닫기",null).show();
     }
@@ -377,6 +375,7 @@ public class MainActivity extends Activity {
         new AlertDialog.Builder(this).setTitle("내부 호환 엔진으로 열기")
             .setMessage("WebView 대신 앱에 포함된 Gecko 엔진으로 이 페이지를 엽니다. 외부 앱으로 이동하지 않습니다. 로그인은 별도이며 이 화면의 미디어 감지·다운로드는 아직 지원하지 않습니다.")
             .setPositiveButton("호환 엔진 시작",(d,w)->{
+                web.evaluateJavascript("(function(){document.querySelectorAll('video,audio').forEach(function(v){v.pause();});})()",null);
                 web.stopLoading();
                 startActivity(new Intent(this,CompatibilityActivity.class).putExtra(CompatibilityActivity.EXTRA_URL,url));
             }).setNegativeButton("취소",null).show();
@@ -497,8 +496,9 @@ public class MainActivity extends Activity {
         android.content.pm.PackageInfo pkg=android.webkit.WebView.getCurrentWebViewPackage();
         String engineVersion=pkg==null?"알 수 없음":pkg.versionName;
         String lastFailedHost=siteHostname(lastFailedUrl);
-        return "MediaShield 연결 진단 (v11.5 · 현재 페이지 기준)"+
+        return "MediaShield 연결 진단 (v11.6 · 현재 페이지 기준)"+
             "\n영상 사이트 실행 엔진: MediaShield WebView"+
+            "\n재생 상태: "+lastPlaybackReport+
             "\nBrave 패키지 확인: "+(installedBravePackage()==null?"설치 여부 미확인":installedBravePackage())+
             "\n현재 페이지: "+(pageHost.isEmpty()?"없음":pageHost)+
             "\nWebView 버전: "+engineVersion+
@@ -555,7 +555,7 @@ public class MainActivity extends Activity {
         probeRunning=true;
         Toast.makeText(this,"운영체제 DNS 및 HTTPS 연결 검사 중…",Toast.LENGTH_LONG).show();
         new Thread(()->{
-            StringBuilder result=new StringBuilder(diagnostics+"\n\nMediaShield 네트워크 직접 검사 (v11.5)\n");
+            StringBuilder result=new StringBuilder(diagnostics+"\n\nMediaShield 네트워크 직접 검사 (v11.6)\n");
             result.append("이 검사는 WebView가 아닌 Android 네트워크 API를 사용합니다.\n")
                   .append("사이트 루트의 HEAD·GET 비교이며 실제 영상 재생 검사는 아닙니다.\nHTTP 403·404도 서버 응답이 도착했다는 의미입니다.\n\n");
             for(String host:new String[]{currentHost}){
@@ -830,15 +830,52 @@ public class MainActivity extends Activity {
         if(web.getVisibility()!=View.VISIBLE)showWeb();
         playbackRow.setVisibility(playbackRow.getVisibility()==View.VISIBLE?View.GONE:View.VISIBLE);
     }
+    private void showPlaybackHelp(){
+        new AlertDialog.Builder(this).setTitle("영상이 시작되지 않나요?")
+            .setMessage("현재 엔진: WebView\n\n재생 허용: 현재 페이지에 한해 자동 재생을 허용하고 가장 큰 영상을 다시 재생합니다. 페이지 안의 광고도 자동 재생될 수 있습니다.\n\n호환 엔진: 앱 내부 Gecko로 같은 페이지를 엽니다. 로그인은 별도이며 미디어 감지·다운로드는 기본 화면에서만 지원합니다.\n\n최근 확인: "+lastPlaybackReport)
+            .setPositiveButton("재생 허용·다시 시도",(d,w)->webPlayback("play"))
+            .setNeutralButton("호환 엔진으로 열기",(d,w)->openCompatibilityEngine(web.getUrl()))
+            .setNegativeButton("닫기",null).show();
+    }
     private void webPlayback(String cmd){
-        String operation="play".equals(cmd)?"v.play().catch(function(){});":
-            "pause".equals(cmd)?"v.pause();":"v.pause();v.currentTime=0;";
-        String js="(function(){var n=0;document.querySelectorAll('video').forEach(function(v){try{v.controls=true;"
-            +operation+"n++;}catch(e){}});return n;})()";
-        web.evaluateJavascript(js,value->{
-            if("0".equals(value))Toast.makeText(this,
-                "조작 가능한 영상이 없습니다. 다른 도메인 iframe·DRM 플레이어는 직접 제어할 수 없습니다.",Toast.LENGTH_LONG).show();
-            else Toast.makeText(this,("play".equals(cmd)?"재생":"pause".equals(cmd)?"일시정지":"정지")+" 요청: "+value+"개 영상",Toast.LENGTH_SHORT).show();
+        if("play".equals(cmd)){
+            // Explicit native-button action is not a DOM user gesture. Scope the exception
+            // to this document/reload; onPageStarted restores the default for any other URL.
+            playbackAllowedPage=web.getUrl()==null?"":web.getUrl();
+            web.getSettings().setMediaPlaybackRequiresUserGesture(false);
+        }
+        final int attempt=++playbackAttempt, generation=pageGeneration;
+        web.evaluateJavascript(PlaybackScripts.command(cmd),value->{
+            if(generation!=pageGeneration||attempt!=playbackAttempt)return;
+            if(!"play".equals(cmd)){
+                playbackHint.setText("0".equals(value)?"조작 가능한 영상 없음 · 재생 도움":
+                    "pause".equals(cmd)?"일시정지 요청 · 재생 도움":"정지 요청 · 재생 도움");
+                return;
+            }
+            playbackHint.setText("재생 상태 확인 중…");
+            handler.postDelayed(()->{
+                if(isDestroyed()||generation!=pageGeneration||attempt!=playbackAttempt)return;
+                web.evaluateJavascript(PlaybackScripts.inspect(),result->{
+                    if(generation!=pageGeneration||attempt!=playbackAttempt)return;
+                    try{
+                        Object decoded=new JSONTokener(result).nextValue();
+                        JSONObject p=new JSONObject(String.valueOf(decoded));
+                        int count=p.optInt("count"),frames=p.optInt("frames"),error=p.optInt("error");
+                        String rejection=p.optString("rejection");
+                        boolean moving=p.optBoolean("advanced")&&p.optBoolean("playing");
+                        lastPlaybackReport="영상 "+count+"개 · 직접 확인 불가 프레임 "+frames+"개"
+                            +" · 준비 "+p.optInt("ready")+" · 네트워크 "+p.optInt("network")
+                            +" · 오류 "+error+" · 요청 결과 "+(rejection.isEmpty()?"오류 보고 없음":rejection);
+                        if(moving)playbackHint.setText("영상 시간 진행 확인 · 재생 도움");
+                        else if(count==0)playbackHint.setText(frames>0?"임베드 영상 · 호환 엔진으로 시도":"영상 소스 미확인 · 재생 도움");
+                        else if(error>0||!rejection.isEmpty())playbackHint.setText("재생 오류 · 여기를 눌러 호환 엔진 열기");
+                        else playbackHint.setText("아직 재생 진행 없음 · 여기를 눌러 재생 도움");
+                    }catch(Exception ignored){
+                        lastPlaybackReport="영상 상태 확인 불가";
+                        playbackHint.setText("영상 상태 확인 불가 · 재생 도움");
+                    }
+                });
+            },2500);
         });
     }
     private void stopNativeVideo(){
