@@ -26,7 +26,9 @@ public final class CompatibilityActivity extends Activity {
     private String current = "", error = "없음";
     private boolean canBack, fullscreen, loadOk, lock = true;
     private int blocked;
-    private boolean crashed;
+    private boolean crashed, mediaPlaying;
+    private double mediaPosition;
+    private TextView mediaState;
 
     private int dp(int n) { return Math.round(n * getResources().getDisplayMetrics().density); }
     private TextView label(String value, int size) {
@@ -68,6 +70,7 @@ public final class CompatibilityActivity extends Activity {
         });
         root.addView(address, new LinearLayout.LayoutParams(-1, dp(50)));
         state = label("연결 준비 중…",12); root.addView(state);
+        mediaState=label("영상 재생 대기 · 페이지 접속과 재생은 별도입니다",12);root.addView(mediaState);
         progress = new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);
         root.addView(progress,new LinearLayout.LayoutParams(-1,dp(3)));
         view = new GeckoView(this); root.addView(view,new LinearLayout.LayoutParams(-1,0,1));
@@ -87,6 +90,16 @@ public final class CompatibilityActivity extends Activity {
             runtime = GeckoRuntime.create(getApplicationContext(), settings);
         }
         session = new GeckoSession(new GeckoSessionSettings.Builder().useTrackingProtection(true).build());
+        session.setPermissionDelegate(new GeckoSession.PermissionDelegate(){
+            @Override public GeckoResult<Integer> onContentPermissionRequest(GeckoSession s,ContentPermission permission){
+                if(permission.permission==PERMISSION_AUTOPLAY_INAUDIBLE)
+                    return GeckoResult.fromValue(ContentPermission.VALUE_ALLOW);
+                if(permission.permission==PERMISSION_AUTOPLAY_AUDIBLE)
+                    return GeckoResult.fromValue(ContentPermission.VALUE_PROMPT);
+                // Playback never needs microphone/camera/location or notification permission.
+                return GeckoResult.fromValue(ContentPermission.VALUE_DENY);
+            }
+        });
         session.setNavigationDelegate(new GeckoSession.NavigationDelegate() {
             @Override public void onCanGoBack(GeckoSession s, boolean value) { canBack = value; }
             @Override public void onLocationChange(GeckoSession s,String url,
@@ -119,6 +132,7 @@ public final class CompatibilityActivity extends Activity {
         session.setProgressDelegate(new GeckoSession.ProgressDelegate() {
             @Override public void onPageStart(GeckoSession s,String url) {
                 if(CompatibilityPolicy.host(url).isEmpty())return;
+                mediaPlaying=false;mediaPosition=0;mediaState.setText("영상 재생 대기 · 영상 안의 재생 버튼을 눌러주세요");
                 current=url;loadOk = false; error = "없음"; state.setText("호환 엔진 연결 중…");
                 progress.setProgress(0);progress.setVisibility(View.VISIBLE);
             }
@@ -147,7 +161,16 @@ public final class CompatibilityActivity extends Activity {
         });
         session.setMediaSessionDelegate(new MediaSession.Delegate(){
             @Override public void onActivated(GeckoSession s,MediaSession media){mediaSession=media;}
-            @Override public void onDeactivated(GeckoSession s,MediaSession media){mediaSession=null;}
+            @Override public void onDeactivated(GeckoSession s,MediaSession media){mediaSession=null;mediaPlaying=false;}
+            @Override public void onPlay(GeckoSession s,MediaSession media){
+                mediaPlaying=true;mediaState.setText("영상 재생 시작 · Gecko");
+            }
+            @Override public void onPause(GeckoSession s,MediaSession media){
+                mediaPlaying=false;mediaState.setText("영상 일시정지 · Gecko");
+            }
+            @Override public void onPositionState(GeckoSession s,MediaSession media,MediaSession.PositionState position){
+                mediaPosition=position.position;
+            }
         });
         session.open(runtime);view.setSession(session);session.loadUri(current);
         root.requestApplyInsets();
@@ -156,8 +179,8 @@ public final class CompatibilityActivity extends Activity {
         String[] choices={"연결 결과 복사",lock?"다른 사이트 자동 이동 차단: 켜짐":"다른 사이트 자동 이동 차단: 꺼짐","호환 엔진 안내"};
         new AlertDialog.Builder(this).setTitle("내부 호환 엔진").setItems(choices,(d,index)->{
             if(index==0){
-                String report="MediaShield 호환 엔진 진단 (v11.5)\n엔진: Gecko 160\n사이트: "+CompatibilityPolicy.host(current)
-                        +"\n페이지 로드 완료: "+loadOk+"\n오류: "+error+"\n자동 이동 차단: "+blocked+"건"
+                String report="MediaShield 호환 엔진 진단 (v11.6)\n엔진: Gecko 160\n사이트: "+CompatibilityPolicy.host(current)
+                        +"\n페이지 로드 완료: "+loadOk+"\n재생 이벤트: "+mediaPlaying+"\n재생 위치(초): "+(int)mediaPosition+"\n오류: "+error+"\n자동 이동 차단: "+blocked+"건"
                         +"\nHTTPS 전용 · 인증서 검증 유지\n영상 재생 성공은 별도 확인 필요";
                 ((ClipboardManager)getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("MediaShield",report));
                 Toast.makeText(this,"호환 엔진 결과 복사 완료",Toast.LENGTH_SHORT).show();
