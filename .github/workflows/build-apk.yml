@@ -49,8 +49,9 @@ jobs:
             app/src/main/java/com/example/bravemediasaver/RangePlanner.java \
             app/src/main/java/com/example/bravemediasaver/ParallelRangeDownloader.java \
             app/src/main/java/com/example/bravemediasaver/CompatibilityPolicy.java \
+            app/src/main/java/com/example/bravemediasaver/WebNavigationPolicy.java \
             tests/*.java
-          for test in HostMatcherTest HlsPlaylistTest RangePlannerTest ParallelRangeDownloaderTest CompatibilityPolicyTest; do
+          for test in HostMatcherTest HlsPlaylistTest RangePlannerTest ParallelRangeDownloaderTest CompatibilityPolicyTest WebNavigationPolicyTest; do
             java --add-modules jdk.httpserver -cp build/jvm-test "com.example.bravemediasaver.${test}"
           done
 
@@ -83,8 +84,16 @@ jobs:
           print("Static security policy checks passed (not malware certification)")
           PY
 
-      - name: Build installable debug APK
-        run: gradle --no-daemon --stacktrace :app:assembleDebug
+      - name: Generate a synthetic video for device playback tests
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y ffmpeg
+          mkdir -p app/src/androidTest/assets
+          ffmpeg -y -f lavfi -i color=c=blue:s=160x90:r=24 -f lavfi -i sine=frequency=440:sample_rate=44100 -t 12 -c:v libx264 -pix_fmt yuv420p -profile:v baseline -c:a aac -movflags +faststart /tmp/mediashield-test.mp4
+          base64 -w0 /tmp/mediashield-test.mp4 > app/src/androidTest/assets/fixture.b64
+
+      - name: Build installable debug APK and device tests
+        run: gradle --no-daemon --stacktrace :app:assembleDebug :app:assembleDebugAndroidTest
 
       - name: Inspect APK archive and signing
         shell: bash
@@ -126,4 +135,17 @@ jobs:
           arch: x86_64
           profile: pixel_6
           disable-animations: true
-          script: python3 tests/android_smoke.py
+          script: |
+            python3 tests/android_smoke.py
+            gradle --no-daemon :app:connectedDebugAndroidTest
+
+      - name: Upload device playback results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: MediaShield-v11.6-device-tests
+          path: |
+            app/build/reports/androidTests/
+            app/build/outputs/androidTest-results/
+          if-no-files-found: warn
+          retention-days: 30
