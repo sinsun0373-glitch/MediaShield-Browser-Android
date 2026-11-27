@@ -130,7 +130,7 @@ public final class PlaybackDeviceTest {
                     @Override public void onTitleChange(GeckoSession s,String t){title.set(t);}
                     @Override public void onCrash(GeckoSession s){originalContent.onCrash(s);}
                 });
-                session.loadData(html,"text/html");
+                session.load(new GeckoSession.Loader().data(html,"text/html"));
             });
             until("Gecko metadata: "+title.get(),()->title.get().equals("READY"));
             int[] loc=new int[2];int[] size=new int[2];
