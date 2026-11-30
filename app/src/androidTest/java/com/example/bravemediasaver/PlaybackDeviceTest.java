@@ -6,11 +6,16 @@ import android.content.Intent;
 import android.os.SystemClock;
 import android.view.MotionEvent;
 import android.webkit.WebView;
+import android.webkit.WebViewClient;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
 import android.widget.TextView;
 import androidx.test.platform.app.InstrumentationRegistry;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
+import java.io.ByteArrayInputStream;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
@@ -57,7 +62,29 @@ public final class PlaybackDeviceTest {
     }
     private void load(WebView w,String body,String path) throws Exception {
         String html="<!doctype html><meta name='viewport' content='width=device-width'>"+body;
-        ui(()->{w.stopLoading();w.loadDataWithBaseURL("https://fixture.example/"+path,html,"text/html","UTF-8",null);});
+        ui(()->{
+            w.stopLoading();
+            WebViewClient existing=w.getWebViewClient();
+            FixtureClient client=existing instanceof FixtureClient?(FixtureClient)existing:new FixtureClient(existing);
+            w.setWebViewClient(client);
+            String url="https://fixture.example/"+path;
+            client.pages.put(url,html);
+            w.loadUrl(url);
+        });
+    }
+    /** Test-only HTTPS responses support real reloads while preserving production page callbacks. */
+    private static final class FixtureClient extends WebViewClient {
+        final WebViewClient original;
+        final ConcurrentHashMap<String,String> pages=new ConcurrentHashMap<>();
+        FixtureClient(WebViewClient original){this.original=original;}
+        @Override public WebResourceResponse shouldInterceptRequest(WebView w,WebResourceRequest r){
+            String html=pages.get(r.getUrl().toString());
+            return html==null?original.shouldInterceptRequest(w,r):new WebResourceResponse("text/html","UTF-8",
+                new ByteArrayInputStream(html.getBytes(StandardCharsets.UTF_8)));
+        }
+        @Override public void onPageStarted(WebView w,String u,android.graphics.Bitmap icon){original.onPageStarted(w,u,icon);}
+        @Override public void onPageFinished(WebView w,String u){original.onPageFinished(w,u);}
+        @Override public boolean shouldOverrideUrlLoading(WebView w,WebResourceRequest r){return original.shouldOverrideUrlLoading(w,r);}
     }
     private String hint(MainActivity a) throws Exception {
         AtomicReference<String> r=new AtomicReference<>();
@@ -83,9 +110,11 @@ public final class PlaybackDeviceTest {
             assertEquals("true",js(w,"v.paused"));
             double before=Double.parseDouble(js(w,"v.currentTime"));Thread.sleep(700);
             assertTrue(Math.abs(Double.parseDouble(js(w,"v.currentTime"))-before)<0.2);
-            load(w,"<p id='next'>next page</p>","next");
-            until("next document",()->"true".equals(js(w,"!!document.getElementById('next')")));
+            load(w,video().replace("playsinline","playsinline autoplay"),"next");
+            until("next document",()->"true".equals(js(w,"location.pathname==='/next' && !!document.getElementById('v') && v.readyState>=2")));
             ui(()->assertTrue("Autoplay exception must not leak to next page",w.getSettings().getMediaPlaybackRequiresUserGesture()));
+            Thread.sleep(700);
+            assertEquals("Next page audible autoplay must remain blocked","true",js(w,"v.paused"));
             System.out.println("PASS playback: H264/AAC time progression, pause, controls preserved, gesture policy restored");
         }finally{ui(a::finish);}
     }
