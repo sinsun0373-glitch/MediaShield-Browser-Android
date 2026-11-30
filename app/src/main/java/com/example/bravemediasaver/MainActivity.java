@@ -49,7 +49,7 @@ public class MainActivity extends Activity {
     private EditText urlBox;
     private LinearLayout foundList, downloadsList, root, tools, adPane, bookmarkPane;
     private TextView status, playbackHint;
-    private String playbackAllowedPage = "", lastPlaybackReport = "아직 확인하지 않음";
+    private String playbackAllowedPage = "", pendingPlaybackPage = "", lastPlaybackReport = "아직 확인하지 않음";
     private int playbackAttempt = 0;
     private AdBlocker adBlocker;
     private volatile String pageUrl="";
@@ -174,7 +174,10 @@ public class MainActivity extends Activity {
             @Override public void onPageStarted(WebView v,String u,android.graphics.Bitmap icon){
                 pageGeneration++;
                 playbackAttempt++;
-                if(!u.equals(playbackAllowedPage))playbackAllowedPage="";
+                if(!u.equals(playbackAllowedPage)){
+                    playbackAllowedPage="";
+                    pendingPlaybackPage="";
+                }
                 v.getSettings().setMediaPlaybackRequiresUserGesture(playbackAllowedPage.isEmpty());
                 lastPlaybackReport="아직 확인하지 않음";
                 playbackHint.setText("WebView · 재생 안 될 때");
@@ -203,6 +206,13 @@ public class MainActivity extends Activity {
                 status.setText("미디어 " + media.size() + "개 · 광고/추적 요청 차단 " + adBlocker.getPageCount() + "건");
                 shieldButton.setText(adBlocker.isEnabled()&&!adBlocker.isSiteAllowed(u)?"◆":"◇");
                 shieldButton.setTextColor(adBlocker.isEnabled()&&!adBlocker.isSiteAllowed(u)?0xffff663d:0xff9fa7b2);
+                if(!pendingPlaybackPage.isEmpty()&&pendingPlaybackPage.equals(u)){
+                    pendingPlaybackPage="";
+                    final int generation=pageGeneration;
+                    handler.postDelayed(()->{
+                        if(!isDestroyed()&&generation==pageGeneration)webPlayback("play");
+                    },350);
+                }
             }
             @Override public WebResourceResponse shouldInterceptRequest(WebView v,WebResourceRequest request){
                 String u=request.getUrl().toString();
@@ -503,8 +513,9 @@ public class MainActivity extends Activity {
             "\n현재 페이지: "+(pageHost.isEmpty()?"없음":pageHost)+
             "\nWebView 버전: "+engineVersion+
             "\nChrome 식별 모드: "+(compatibilityMode?"켜짐":"꺼짐")+
-            "\n서드파티 쿠키: "+(getSharedPreferences("privacy",MODE_PRIVATE).getBoolean("third_party_cookies",false)?"허용":"차단")+
+            "\n서드파티 쿠키 기본 설정: "+(getSharedPreferences("privacy",MODE_PRIVATE).getBoolean("third_party_cookies",false)?"허용":"차단")+
             "\n실제 서드파티 쿠키: "+(android.webkit.CookieManager.getInstance().acceptThirdPartyCookies(web)?"허용":"차단")+
+            "\n쿠키 예외: "+(videoCompatibilityActive?"영상 호환 모드에서 허용":"없음")+
             "\n광고 차단 설정: "+(adBlocker.isEnabled()?"켜짐":"꺼짐")+
             "\n현재 사이트 요청 차단: "+(adBlocker.isEnabled()&&!videoCompatibilityActive&&!adBlocker.isSiteAllowed(page)?"적용":"제외")+
             "\n영상 호환 모드: "+(isVideoCompatibilityEnabled(page)?"켜짐":"꺼짐")+
@@ -832,17 +843,27 @@ public class MainActivity extends Activity {
     }
     private void showPlaybackHelp(){
         new AlertDialog.Builder(this).setTitle("영상이 시작되지 않나요?")
-            .setMessage("현재 엔진: WebView\n\n재생 허용: 현재 페이지에 한해 자동 재생을 허용하고 가장 큰 영상을 다시 재생합니다. 페이지 안의 광고도 자동 재생될 수 있습니다.\n\n호환 엔진: 앱 내부 Gecko로 같은 페이지를 엽니다. 로그인은 별도이며 미디어 감지·다운로드는 기본 화면에서만 지원합니다.\n\n최근 확인: "+lastPlaybackReport)
-            .setPositiveButton("재생 허용·다시 시도",(d,w)->webPlayback("play"))
+            .setMessage("현재 엔진: WebView\n\n재생 허용: 현재 페이지를 새로고침한 뒤 가장 큰 영상의 재생을 시도합니다. 재생 위치가 초기화되며, 이 페이지의 광고도 자동 재생될 수 있습니다. 다른 페이지로 이동하면 허용을 해제합니다.\n\n호환 엔진: 앱 내부 Gecko로 같은 페이지를 엽니다. 로그인은 별도이며 미디어 감지·다운로드는 기본 화면에서만 지원합니다.\n\n최근 확인: "+lastPlaybackReport)
+            .setPositiveButton("재생 허용·새로고침",(d,w)->webPlayback("play"))
             .setNeutralButton("호환 엔진으로 열기",(d,w)->openCompatibilityEngine(web.getUrl()))
             .setNegativeButton("닫기",null).show();
     }
     private void webPlayback(String cmd){
         if("play".equals(cmd)){
-            // Explicit native-button action is not a DOM user gesture. Scope the exception
-            // to this document/reload; onPageStarted restores the default for any other URL.
+            // Chromium locks an existing media element when it is created. Changing
+            // WebSettings after load cannot unlock it: apply permission before reloading.
             playbackAllowedPage=web.getUrl()==null?"":web.getUrl();
-            web.getSettings().setMediaPlaybackRequiresUserGesture(false);
+            if(web.getSettings().getMediaPlaybackRequiresUserGesture()){
+                if(playbackAllowedPage.isEmpty())return;
+                web.getSettings().setMediaPlaybackRequiresUserGesture(false);
+                pendingPlaybackPage=playbackAllowedPage;
+                playbackAttempt++;
+                playbackHint.setText("재생 허용 적용 · 페이지 새로고침 중…");
+                web.reload();
+                return;
+            }
+        }else{
+            pendingPlaybackPage="";
         }
         final int attempt=++playbackAttempt, generation=pageGeneration;
         web.evaluateJavascript(PlaybackScripts.command(cmd),value->{
