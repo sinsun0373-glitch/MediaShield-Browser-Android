@@ -6,6 +6,7 @@ android {
 
     defaultConfig {
         applicationId 'com.example.privacymediabrowser'
+        manifestPlaceholders = [appLabel: 'MediaShield Browser']
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         minSdk 30
         targetSdk 35
@@ -46,6 +47,16 @@ android {
             if (signingReady) {
                 signingConfig signingConfigs.personalRelease
             }
+        }
+        // Separate, non-debuggable trial app while the original signing key is unavailable.
+        // Its identity must never replace the user's personally signed installation.
+        preview {
+            initWith release
+            applicationIdSuffix '.preview'
+            versionNameSuffix '-preview'
+            manifestPlaceholders = [appLabel: 'MediaShield 재생 테스트']
+            signingConfig signingConfigs.debug
+            matchingFallbacks = ['release']
         }
     }
 }
