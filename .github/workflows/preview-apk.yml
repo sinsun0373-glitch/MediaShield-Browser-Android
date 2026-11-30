@@ -1,0 +1,50 @@
+name: Build separate playback trial APK
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['PREVIEW_BUILD_REQUEST.md']
+permissions:
+  contents: read
+jobs:
+  trial:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v4
+      - run: sdkmanager 'platforms;android-37.2' 'build-tools;36.0.0'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.6.0'
+      - name: Build isolated arm64 playback trial
+        run: gradle --no-daemon :app:assemblePreview
+      - name: Verify trial identity and signature
+        run: |
+          set -euo pipefail
+          APK=app/build/outputs/apk/preview/app-preview.apk
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose "$APK"
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$APK" > /tmp/trial-badging.txt
+          python3 - <<'PY'
+          from pathlib import Path
+          b=Path('/tmp/trial-badging.txt').read_text()
+          assert "package: name='com.example.privacymediabrowser.preview'" in b
+          assert "application-label:'MediaShield 재생 테스트'" in b
+          assert "native-code: 'arm64-v8a'" in b
+          assert 'application-debuggable' not in b
+          print('PASS: distinct trial identity, arm64, not debuggable')
+          PY
+          mkdir -p deliverables
+          cp "$APK" deliverables/MediaShield_v11.6_Playback_Test.apk
+          cd deliverables
+          sha256sum MediaShield_v11.6_Playback_Test.apk > MediaShield_v11.6_Playback_Test.apk.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MediaShield-v11.6-Playback-Test-arm64
+          path: deliverables/
+          if-no-files-found: error
+          retention-days: 30
