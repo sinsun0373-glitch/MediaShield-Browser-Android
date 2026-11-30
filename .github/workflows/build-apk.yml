@@ -143,6 +143,7 @@ jobs:
         with:
           name: MediaShield-v11.6-device-tests
           path: |
+            app/build/device-checks/
             app/build/reports/androidTests/
             app/build/outputs/androidTest-results/
           if-no-files-found: warn
