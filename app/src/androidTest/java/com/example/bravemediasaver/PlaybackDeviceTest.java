@@ -63,6 +63,12 @@ public final class PlaybackDeviceTest {
         AtomicReference<String> r=new AtomicReference<>();
         ui(()->r.set(((TextView)field(a,"playbackHint")).getText().toString()));return r.get();
     }
+    private void moving(MainActivity a,WebView w,String expression) throws Exception {
+        try { until("video time advances",()->"true".equals(js(w,expression))); }
+        catch(AssertionError e) {
+            fail("Playback did not advance: "+js(w,PlaybackScripts.inspect())+"; UI="+hint(a));
+        }
+    }
     @Test public void webViewNativePlayAdvancesAndPauseStops() throws Exception {
         MainActivity a=startMain();
         try{
@@ -71,7 +77,7 @@ public final class PlaybackDeviceTest {
             until("video metadata",()->"true".equals(js(w,"!!document.getElementById('v') && v.readyState>=2")));
             assertEquals("Site controls must not be forced on","false",js(w,"v.controls"));
             command(a,"play");
-            until("decoded H264 time advances",()->"true".equals(js(w,"v.currentTime>1 && !v.paused")));
+            moving(a,w,"v.currentTime>1 && !v.paused");
             until("honest playback status",()->hint(a).contains("영상 시간 진행 확인"));
             command(a,"pause");
             assertEquals("true",js(w,"v.paused"));
@@ -92,7 +98,7 @@ public final class PlaybackDeviceTest {
                 JSONObject.quote(embedded)+");d.close();</script>","iframe");
             until("iframe metadata",()->"true".equals(js(w,"!!document.getElementById('frame') && !!frame.contentDocument.getElementById('v') && frame.contentDocument.getElementById('v').readyState>=2")));
             command(a,"play");
-            until("iframe time advances",()->"true".equals(js(w,"frame.contentDocument.getElementById('v').currentTime>1")));
+            moving(a,w,"frame.contentDocument.getElementById('v').currentTime>1");
             load(w,"<video id='v' style='width:260px;height:180px' src='data:video/mp4;base64,AA=='></video>","broken");
             until("broken element",()->"true".equals(js(w,"!!document.getElementById('v')")));
             command(a,"play");
