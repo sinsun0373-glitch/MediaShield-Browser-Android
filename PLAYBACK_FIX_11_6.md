@@ -1,23 +1,67 @@
-# MediaShield 11.6 재생 수정
+# MediaShield 11.6 검증 및 설치 안내
 
-## 수정 내용
-- 페이지 로드 시 video.controls를 강제로 켜던 처리를 제거했습니다.
-- 주소창 아래의 **재생 안 될 때**에서 재생 재시도와 내부 호환 엔진을 선택할 수 있습니다.
-- 앱의 재생 버튼은 현재 페이지에 한해 자동 재생을 허용합니다. 다른 URL로 이동하면 사용자 동작 요구를 복원합니다.
-- 접근 가능한 동일 출처 iframe도 검사하고 가장 큰 표시 영상을 조작합니다. 다른 출처 iframe의 보안 경계를 넘지 않습니다.
-- play() 거부 및 미디어 오류를 숨기지 않습니다. 재생 요청 접수와 실제 시간 진행을 구분합니다.
-- 서버 리디렉션은 페이지 잠금으로 차단하지 않으며, 스크립트에 의한 자동 페이지 이동 차단은 유지합니다.
-- 반복 차단 토스트 대신 화면을 가리지 않는 상태 안내를 표시합니다.
-- Gecko의 페이지 로드 상태와 미디어 재생 상태를 별도로 표시합니다.
+MediaShield v11.6 · 재생 테스트 사용 안내
 
-## 검증 범위
-Android 35 x86_64 에뮬레이터에서 합성 H264/AAC 영상의 시간 진행, 일시정지, 동일 출처 iframe, 잘못된 소스 실패 표시, 페이지 이동 후 재생 허용 복원을 검사합니다. Gecko는 실제 터치 후 영상 시간이 증가하는지 검사합니다. UI와 다운로드 코어 회귀 검사도 유지합니다.
+이 파일은 기존 앱과 별도로 설치하는 테스트 버전입니다.
+앱 이름: MediaShield 재생 테스트
+대상: ARM64 Android 11 이상 (Galaxy S23용 구조)
+기존 MediaShield 앱을 삭제할 필요가 없으며, 로그인과 설정은 별개입니다.
+원래 서명키를 찾지 못해 기존 앱을 덮어쓰는 업데이트로 만들지는 않았습니다.
 
-해당 사이트와 Galaxy S23에서의 실제 재생, Google Play Protect 승인은 별도 미확인입니다.
+사용 방법
+1. MediaShield_v11.6_Playback_Test.apk를 휴대폰에서 열어 설치합니다.
+2. ‘MediaShield 재생 테스트’를 열고 확인할 사이트로 이동합니다.
+3. 영상이 00:00에서 멈추면 주소창 아래 ‘재생 안 될 때’를 누릅니다.
+4. ‘재생 허용·새로고침’을 선택한 뒤 영상의 재생 버튼을 누릅니다.
+   이 과정에서 페이지와 재생 위치가 초기화되고, 불러오는 동안 광고도 재생될 수 있습니다.
+   로드가 끝나면 자동 재생 기본 설정을 복원합니다.
+5. 계속 멈추면 같은 메뉴의 ‘호환 엔진으로 열기’를 선택합니다.
+   확인 창에서 ‘호환 엔진 시작’을 누르고, 페이지가 열리면 영상 안의 재생 버튼을 누릅니다.
+   호환 엔진은 로그인이 별도이며 미디어 감지·다운로드는 기본 화면에서만 지원됩니다.
 
-## 설치용 APK 생성 차단 사유
-기존 업데이트 빌드가 참조하는 run 43712038023의 SAVE-THIS-Encrypted-Personal-Key-Backup 아티팩트가 현재 없습니다. 최초 보관 기간은 7일이었습니다. 별도 MEDIASHIELD_KEYSTORE_BASE64 설정도 없는 것으로 확인했습니다. 암호화 키 파일 검색에서도 별도 보관본을 찾지 못했습니다.
+수정 사항
+- WebView의 재생 허용 적용 시점을 수정했습니다.
+- 다음 페이지에 자동 재생 허용이 남는 문제를 수정했습니다.
+- 페이지의 영상 조작 버튼을 강제로 덧붙이던 처리를 제거했습니다.
+- 반복 팝업 차단 알림을 화면을 가리지 않는 상태 안내로 바꿨습니다.
+- 재생 요청과 실제 영상 시간 진행을 구분해 표시합니다.
+- 쿠키 기본 설정과 영상 호환 예외를 구분해 표시합니다.
 
-기존 앱과 같은 서명을 유지하려면 원래 **mediashield-personal.p12.enc** 또는 이를 포함한 **SAVE-THIS-Encrypted-Personal-Key-Backup.zip**이 필요합니다. 비밀번호나 복호화한 개인키를 채팅/저장소에 기록하지 마세요. 키를 새로 생성하거나 앱을 삭제하는 작업은 수행하지 않았습니다.
+검증 결과
+Android 35 에뮬레이터에서 합성 영상 재생 검사 3개와 UI 회귀 검사가 통과했습니다.
+검증 상세는 Playback_Validation.txt에 있습니다.
+Galaxy S23에서 해당 사이트의 실제 재생 여부는 아직 확인하지 못했습니다.
+Google Play Protect 승인 또는 경고 해소를 확인한 버전은 아닙니다.
+Protect 경고가 다시 나오면 경고 화면 전체를 보내주세요. 경고를 끄는 방식으로 해결하지 않았습니다.
 
-debug APK는 에뮬레이터 검증용 x86_64입니다. Galaxy S23 업데이트용 설치 파일로 배포하지 않습니다.
+## 재현 및 수정 근거
+
+첫 실제 재생 검사에서 readyState=4/error=0인 영상의 play()가 NotAllowedError로 거부되었습니다. 재생 허용 설정을 영상 생성 뒤 변경하는 방식은 실패했습니다. 허용 후 새로고침하는 방식으로 재생은 가능해졌으나, 다음 페이지의 audible autoplay 검사에서 허용이 이어지는 문제를 발견했습니다. 페이지 로드 완료 및 허용된 메인 프레임 이동 시 기본 정책을 복원하도록 수정했고 최종 3개 테스트 모두 통과했습니다.
+
+## 검증 기록
+
+```
+MediaShield v11.6 playback trial validation
+Date: 2026-12-03 (Asia/Seoul)
+Source commit: e0e254fcf683e26f1d03437acd0e5ac53d5d73bb
+Device test run: https://github.com/sinsun0373-glitch/MediaShield-Browser-Android/actions/runs/47015608431
+ARM64 build run: https://github.com/sinsun0373-glitch/MediaShield-Browser-Android/actions/runs/47015608576
+
+Android 35 x86_64 emulator, synthetic H264/AAC video:
+PASS - sameOriginIframeAndBrokenMediaAreHandled
+PASS - webViewNativePlayAdvancesAndPauseStops
+PASS - geckoUserTapDecodesVideo
+OK (3 tests)
+Device suites: UI=0, playback=0
+
+UI checks: launch, menus, playback help, download input persistence, diagnostics, rotation, internal Gecko HTTPS load, return to WebView, no observed app crash.
+Core Java regression tests and static security policy checks passed.
+ARM64 preview: distinct applicationId com.example.privacymediabrowser.preview, non-debuggable, APK v2 signature verified.
+APK SHA256: 70c66b3a2228d4e1bd204ede8fd9b364196718b2e6f4255f6c13a2a5c20a972f
+APK bytes: 206658706
+
+Limits: Emulator tests are not Galaxy S23 target-site playback tests. Target-site availability, DRM, cross-origin player behavior, and Google Play Protect approval are not verified.
+The temporary test signature cannot update the original personal app.
+```
+
+배포용 APK는 임시 테스트 서명을 사용하는 별도 앱이며 원래 개인 서명을 재생성하지 않았습니다. 원래 앱의 업데이트는 보관된 원래 서명키가 확보되어야 가능합니다.
