@@ -147,9 +147,9 @@ public final class PlaybackDeviceTest {
             AtomicReference<String> title=new AtomicReference<>("");
             String html="<!doctype html><meta name='viewport' content='width=device-width'>"+video()+
                 "<button id='start' style='position:fixed;inset:0;width:100%;height:100%;font-size:30px'>Play test</button>"+
-                "<script>v.onloadedmetadata=()=>document.title='READY';"+
+                "<script>v.onloadedmetadata=()=>requestAnimationFrame(()=>requestAnimationFrame(()=>document.title='READY'));"+
                 "start.onclick=()=>{start.remove();v.play().catch(e=>document.title='FAIL:'+e.name);};"+
-                "v.ontimeupdate=()=>{if(v.currentTime>1)document.title='PLAYBACK_OK';};"+
+                "v.onplay=()=>document.title='PLAYING';v.ontimeupdate=()=>{if(v.currentTime>1)document.title='PLAYBACK_OK';};"+
                 "v.onerror=()=>document.title='MEDIA_ERROR';</script>";
             ui(()->{
                 session.stop();
@@ -170,11 +170,17 @@ public final class PlaybackDeviceTest {
             until("Gecko metadata: "+title.get(),()->title.get().equals("READY"));
             int[] loc=new int[2];int[] size=new int[2];
             ui(()->{view.getLocationOnScreen(loc);size[0]=view.getWidth();size[1]=view.getHeight();});
-            long t=SystemClock.uptimeMillis();
-            MotionEvent down=MotionEvent.obtain(t,t,MotionEvent.ACTION_DOWN,loc[0]+size[0]/2f,loc[1]+size[1]/2f,0);
-            MotionEvent up=MotionEvent.obtain(t,t+80,MotionEvent.ACTION_UP,loc[0]+size[0]/2f,loc[1]+size[1]/2f,0);
-            ins.sendPointerSync(down);ins.sendPointerSync(up);down.recycle();up.recycle();
-            until("Gecko decoded video time: "+title.get(),()->title.get().equals("PLAYBACK_OK"));
+            ui(view::requestFocus);
+            ins.waitForIdleSync();
+            for(int tap=0;tap<3&&title.get().equals("READY");tap++){
+                long now=SystemClock.uptimeMillis();
+                MotionEvent down=MotionEvent.obtain(now,now,MotionEvent.ACTION_DOWN,loc[0]+size[0]/2f,loc[1]+size[1]/2f,0);
+                MotionEvent up=MotionEvent.obtain(now,now+80,MotionEvent.ACTION_UP,loc[0]+size[0]/2f,loc[1]+size[1]/2f,0);
+                ins.sendPointerSync(down);ins.sendPointerSync(up);down.recycle();up.recycle();
+                Thread.sleep(800);
+            }
+            try{until("Gecko decoded video time",()->title.get().equals("PLAYBACK_OK"));}
+            catch(AssertionError e){fail("Gecko playback state: "+title.get());}
             System.out.println("PASS playback: Gecko user tap decodes H264/AAC and currentTime advances");
         }finally{ui(a::finish);}
     }
