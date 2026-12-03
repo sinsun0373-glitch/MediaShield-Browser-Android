@@ -194,7 +194,11 @@ public class MainActivity extends Activity {
             }
             @Override public void onPageFinished(WebView v,String u){
                 pageUrl=u;if(!urlBox.hasFocus())urlBox.setText(u);
-                if(mainFrameFailed)return;
+                // Existing media retains its creation-time permission. Close the temporary
+                // window before any subsequent document or dynamically created media loads.
+                v.getSettings().setMediaPlaybackRequiresUserGesture(true);
+                playbackAllowedPage="";
+                if(mainFrameFailed){pendingPlaybackPage="";return;}
                 scanDomMedia();
                 // Preserve the site player UI; do not force duplicate native video controls.
                 if(!videoCompatibilityActive&&adBlocker.isEnabled()&&adBlocker.isCosmeticEnabled()&&!adBlocker.isSiteAllowed(u)){
@@ -210,7 +214,7 @@ public class MainActivity extends Activity {
                     pendingPlaybackPage="";
                     final int generation=pageGeneration;
                     handler.postDelayed(()->{
-                        if(!isDestroyed()&&generation==pageGeneration)webPlayback("play");
+                        if(!isDestroyed()&&generation==pageGeneration)performWebPlayback("play");
                     },350);
                 }
             }
@@ -239,6 +243,10 @@ public class MainActivity extends Activity {
                     playbackHint.setText("자동 이동 "+(blockedSameHostNavigations+blockedPopupNavigations)+"건 차단 · 재생 도움");
                     return true;
                 }
+                if(request.isForMainFrame()&&!target.equals(pageUrl)){
+                    v.getSettings().setMediaPlaybackRequiresUserGesture(true);
+                    playbackAllowedPage="";pendingPlaybackPage="";
+                }
                 return false;
             }
             @Override public void onReceivedError(WebView v,WebResourceRequest req,WebResourceError error){
@@ -253,6 +261,8 @@ public class MainActivity extends Activity {
                     return;
                 }
                 mainFrameFailed=true;
+                v.getSettings().setMediaPlaybackRequiresUserGesture(true);
+                playbackAllowedPage="";pendingPlaybackPage="";
                 lastWebError=error.getErrorCode();
                 lastFailedUrl=req.getUrl().toString();
                 lastErrorDescription=String.valueOf(error.getDescription());
@@ -843,7 +853,7 @@ public class MainActivity extends Activity {
     }
     private void showPlaybackHelp(){
         new AlertDialog.Builder(this).setTitle("영상이 시작되지 않나요?")
-            .setMessage("현재 엔진: WebView\n\n재생 허용: 현재 페이지를 새로고침한 뒤 가장 큰 영상의 재생을 시도합니다. 재생 위치가 초기화되며, 이 페이지의 광고도 자동 재생될 수 있습니다. 다른 페이지로 이동하면 허용을 해제합니다.\n\n호환 엔진: 앱 내부 Gecko로 같은 페이지를 엽니다. 로그인은 별도이며 미디어 감지·다운로드는 기본 화면에서만 지원합니다.\n\n최근 확인: "+lastPlaybackReport)
+            .setMessage("현재 엔진: WebView\n\n재생 허용: 현재 페이지를 새로고침한 뒤 가장 큰 영상의 재생을 시도합니다. 재생 위치가 초기화되며, 불러오는 동안 광고도 자동 재생될 수 있습니다. 로드가 끝나면 자동 재생 기본 설정을 복원합니다.\n\n호환 엔진: 앱 내부 Gecko로 같은 페이지를 엽니다. 로그인은 별도이며 미디어 감지·다운로드는 기본 화면에서만 지원합니다.\n\n최근 확인: "+lastPlaybackReport)
             .setPositiveButton("재생 허용·새로고침",(d,w)->webPlayback("play"))
             .setNeutralButton("호환 엔진으로 열기",(d,w)->openCompatibilityEngine(web.getUrl()))
             .setNegativeButton("닫기",null).show();
@@ -864,7 +874,12 @@ public class MainActivity extends Activity {
             }
         }else{
             pendingPlaybackPage="";
+            web.getSettings().setMediaPlaybackRequiresUserGesture(true);
+            playbackAllowedPage="";
         }
+        performWebPlayback(cmd);
+    }
+    private void performWebPlayback(String cmd){
         final int attempt=++playbackAttempt, generation=pageGeneration;
         web.evaluateJavascript(PlaybackScripts.command(cmd),value->{
             if(generation!=pageGeneration||attempt!=playbackAttempt)return;
